@@ -13,8 +13,13 @@ Every case gets an ID from its ammo-box position: `B1-001` … `B4-097` (box num
 - **Sampling**: sampled fields are measured on every Nth case; the card jumps to the next sample case after Save.
 - **Charge**: READY / OVER / UNDER alerts; lifting the cup logs the charge to the next case. Charges far from the target (check weights) are logged without a case ID.
 - **Flags**: shoulder bump out of range, neck tension out of range, length over trim-to, and readings far from the lot median.
-- **Box grid**: click a slot and every step moves to that case.
+- **Box grid**: click a slot, or a B1/B2/… box button, and every step moves to that case.
+- **Stay on case**: tick it to keep every step on the same brass after saving, for taking one case through every step. Leave it off to run the whole lot through one step at a time.
 - **Undo last**, **Lot…** (lot ID, case count, box size, firing #, load ID, fired ref, sample interval, trim-to, tools), **Settings…** (scale and debug log).
+
+## Screenshot
+
+![LoadBench main screen](screenshots/main.png)
 
 ## Install (Ubuntu / Debian)
 

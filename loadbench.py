@@ -25,7 +25,8 @@ firing"). Click a step for what to do, what to measure and the target, and
 "Mark done" when the whole lot is through it. Each firing has its own marks.
 
 Below: every entry from every step, Undo last, and the box grid for the step you
-are working in (click a slot to jump there). Lot… holds lot ID, case count, box
+are working in (click a slot or a box button and every step moves there; "Stay on case
+after save" keeps every step on that case until you pick another). Lot… holds lot ID, case count, box
 size, firing #, load ID, fired ref, sample interval, trim-to and the tools used;
 "Start next firing cycle" warns if cases were left behind. Settings… holds the
 scale settings and the debug log.
@@ -43,7 +44,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, messagebox, simpledialog
 
-__version__ = "0.6.2"
+__version__ = "0.6.3"
 
 NUMBER = re.compile(r"[-+]?\s*\d+\.\d+")
 # Normal TRX output has 2 decimals ("+0031.80 GN"). While the scale's own CAL
@@ -219,7 +220,7 @@ LOT_DEFAULTS = {"lot": "LOT-1", "cases": 100, "box_size": 100, "firing": 1, "loa
                 "tool_headspace": "", "tool_cbto": "", "anneal_from": 3, "process": {}}
 CFG_DEFAULTS = {"port": "/dev/ttyUSB0", "baud": 9600, "settle": 1.5, "min": 5.0,
                 "target": 0.0, "kernel": 0.02, "id_window": 0.5, "zero_win": 0.10,
-                "auto_zero": True, "sound": True}
+                "auto_zero": True, "sound": True, "stay": False}
 
 
 def load_json(path, defaults):
@@ -638,6 +639,11 @@ class App:
         f.grid(row=1, column=1, sticky="n")
         self.grid_title = tk.Label(f, text="", font=("DejaVu Sans", 12, "bold"))
         self.grid_title.pack(anchor="w")
+        self.box_bar = ttk.Frame(f)
+        self.box_bar.pack(anchor="w", pady=(2, 0))
+        self.box_btns_for = None
+        ttk.Checkbutton(self.box_bar, text="Stay on case", variable=self.v["stay"],
+                        takefocus=False).pack(side="right", padx=(10, 0))
         sel = ttk.Frame(f)
         sel.pack(anchor="w", pady=(2, 4))
         self.grid_sel = tk.StringVar(value=self.active)
@@ -658,6 +664,30 @@ class App:
         tk.Label(f, justify="left", fg="#555", text="slot 1 = bottom left · rows L→R, bottom up\n"
                                                     "click a slot: every step moves to that case").pack(anchor="w")
 
+    def draw_box_buttons(self):
+        """One button per box; rebuilt when the lot's case count or box size changes."""
+        n = -(-self.cases() // self.box())
+        if self.box_btns_for == (n, self.box()):
+            return
+        self.box_btns_for = (n, self.box())
+        for w in self.box_bar.winfo_children():
+            if not isinstance(w, ttk.Checkbutton):
+                w.destroy()
+        ttk.Label(self.box_bar, text="Box:").pack(side="left")
+        for b in range(n):
+            ttk.Button(self.box_bar, text=f"B{b + 1}", width=4, takefocus=False,
+                       command=lambda b=b: self.move_all(b * self.box())).pack(side="left", padx=1)
+
+    def move_all(self, g):
+        """Put every step on case index g (grid click, box buttons)."""
+        g = max(0, min(int(g), self.cases() - 1))
+        for st in {self.station(x["key"]) for x in STEPS}:
+            self.lot["cursor"][self.cursor_key(st)] = g
+        save_json(LOT_FILE, self.lot)
+        self.refresh_all()
+        if self.active != "Charge":
+            self.focus_first(self.active)
+
     def grid_geom(self):
         box = self.box()
         cols = min(self.GRID_COLS, box)
@@ -668,6 +698,7 @@ class App:
         return self.label_w + c * self.cell, (rows - 1 - r) * self.cell
 
     def draw_grid(self, done):
+        self.draw_box_buttons()
         step = self.active
         station = self.station(step)
         box, cols, rows = self.grid_geom()
@@ -714,12 +745,7 @@ class App:
         cur_box = min(self.cursor(station), self.cases() - 1) // box
         g = cur_box * box + slot - 1
         if slot <= box and g < self.cases():
-            for st in {self.station(x["key"]) for x in STEPS}:   # move every step to this case
-                self.lot["cursor"][self.cursor_key(st)] = g
-            save_json(LOT_FILE, self.lot)
-            self.refresh_all()
-            if self.active != "Charge":
-                self.focus_first(self.active)
+            self.move_all(g)                  # every step moves to this case
 
     # ------------------------------------------------------------ lot / settings windows
     def popup(self, title):
@@ -762,8 +788,8 @@ class App:
         c = self.cfg
         for key in ("port", "baud", "settle", "min", "kernel", "id_window", "zero_win", "target"):
             self.v[key] = tk.StringVar(value=c[key])
-        for key in ("auto_zero", "sound"):
-            self.v[key] = tk.BooleanVar(value=bool(c[key]))
+        for key in ("auto_zero", "sound", "stay"):
+            self.v[key] = tk.BooleanVar(value=bool(c.get(key, CFG_DEFAULTS[key])))
         self.debug = tk.BooleanVar(value=False)
 
     def build_settings_window(self):
@@ -1002,7 +1028,8 @@ class App:
             self.sounds.play("over")
         for name in self.field_names(step):
             card["rows"][name]["entry"].delete(0, "end")
-        self.set_cursor(st, self.advance(step, idx, 1))
+        if not self.v["stay"].get():
+            self.set_cursor(st, self.advance(step, idx, 1))
         self.refresh_all()
         self.focus_first(step)
         return "break"
@@ -1259,9 +1286,10 @@ class App:
         self.log_insert(ts, "Charge", cid, "charge gr", f"{w:.2f}", note if not cid else "")
         if cid:
             self.session_w.append(w)
-            self.set_cursor("charge", idx + 1)
+            if not self.v["stay"].get():
+                self.set_cursor("charge", idx + 1)
             self.set_active("Charge")
-            if self.lot_done(idx + 1):
+            if self.lot_done(idx + 1) and not self.v["stay"].get():
                 messagebox.showinfo("Lot complete", f"That was the last case ({cid}).")
         self.refresh_all()
 
