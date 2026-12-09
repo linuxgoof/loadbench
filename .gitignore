@@ -1,0 +1,5 @@
+# Your data - keep out of the repo
+*.csv
+# Google service-account keys or any other credentials
+*.json
+__pycache__/
